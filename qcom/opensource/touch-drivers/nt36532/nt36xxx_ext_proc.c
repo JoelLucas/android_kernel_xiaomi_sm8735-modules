@@ -881,6 +881,8 @@ int32_t nvt_xm_htc_set_op_mode(int16_t op_mode)
 	int32_t ret = 0;
 
 	NVT_LOG("++, set op_mode: %d\n", op_mode);
+	/* A scan mode change may reset the active reporting parameters. */
+	ts->report_rate_valid = false;
 	ret = nvt_set_extend_custom_cmd(0x01, op_mode);
 	if (ret < 0) {
 		NVT_ERR("nvt_set_extend_custom_cmd fail! ret=%d\n", ret);
@@ -2187,6 +2189,8 @@ int32_t nvt_xm_htc_get_report_rate(int16_t *report_rate)
 		goto out;
 	}
 	NVT_LOG("get report_rate: %d\n", *report_rate);
+	if (*report_rate != ts->report_rate)
+		ts->report_rate_valid = false;
 
 out:
 	NVT_LOG("--\n");
@@ -2197,15 +2201,28 @@ int32_t nvt_xm_htc_set_report_rate(int16_t report_rate)
 {
 	int32_t ret = 0;
 
+	/*
+	 * THP and the touchfeature HAL can repeatedly request the same
+	 * rate after resume. Each firmware command waits for an ACK while
+	 * holding ts->lock, which the touch IRQ thread also needs.
+	 * Only skip a command if it has already succeeded since the last
+	 * reset or mode change.
+	 */
+	if (!ts->xm_htc_sw_reset && !ts->nvt_tool_in_use &&
+	    ts->report_rate_valid && ts->report_rate == report_rate)
+		return 0;
+
 	NVT_LOG("++\n");
 
 	NVT_LOG("set report_rate: %d\n", report_rate);
 	ret = nvt_set_extend_custom_cmd(0x0A, report_rate);
 	if (ret < 0) {
+		ts->report_rate_valid = false;
 		NVT_ERR("nvt_set_extend_custom_cmd fail! ret=%d\n", ret);
 		goto out;
 	}
 	ts->report_rate = report_rate;
+	ts->report_rate_valid = true;
 
 out:
 	NVT_LOG("--\n");
@@ -2309,11 +2326,12 @@ static ssize_t xm_htc_report_rate_proc_write(struct file *filp,
 	nvt_esd_check_enable(false);
 #endif /* #if NVT_TOUCH_ESD_PROTECT */
 
-	nvt_xm_htc_set_report_rate(report_rate);
+	ret = nvt_xm_htc_set_report_rate(report_rate);
 
 	mutex_unlock(&ts->lock);
 
-	ret = count;
+	if (!ret)
+		ret = count;
 out:
 	if (tmp_buf)
 		kfree(tmp_buf);

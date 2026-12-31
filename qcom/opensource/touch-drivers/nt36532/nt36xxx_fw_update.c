@@ -915,6 +915,8 @@ int32_t nvt_update_firmware(char *firmware_name)
 	//thp start 6.9
 #if TOUCH_THP_SUPPORT
 	ts->xm_htc_sw_reset = true;
+	/* Firmware download resets the controller configuration. */
+	ts->report_rate_valid = false;
 #endif
 	//thp end 6.9
 

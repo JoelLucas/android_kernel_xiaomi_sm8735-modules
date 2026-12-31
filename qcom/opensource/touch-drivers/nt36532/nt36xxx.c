@@ -1246,6 +1246,9 @@ return:
 *******************************************************/
 void nvt_eng_reset(void)
 {
+#if TOUCH_THP_SUPPORT
+	ts->report_rate_valid = false;
+#endif
 	//---eng reset cmds to ENG_RST_ADDR---
 	nvt_write_addr(ENG_RST_ADDR, 0x5A);
 
@@ -1262,6 +1265,9 @@ return:
 *******************************************************/
 void nvt_sw_reset(void)
 {
+#if TOUCH_THP_SUPPORT
+	ts->report_rate_valid = false;
+#endif
 	//---software reset cmds to SWRST_SIF_ADDR---
 	nvt_write_addr(ts->swrst_sif_addr, 0x55);
 
@@ -1278,6 +1284,9 @@ return:
 *******************************************************/
 void nvt_sw_reset_idle(void)
 {
+#if TOUCH_THP_SUPPORT
+	ts->report_rate_valid = false;
+#endif
 	//---MCU idle cmds to SWRST_SIF_ADDR---
 	nvt_write_addr(ts->swrst_sif_addr, 0xAA);
 
@@ -1293,6 +1302,9 @@ return:
 *******************************************************/
 void nvt_bootloader_reset(void)
 {
+#if TOUCH_THP_SUPPORT
+	ts->report_rate_valid = false;
+#endif
 	//---reset cmds to SWRST_SIF_ADDR---
 	nvt_write_addr(ts->swrst_sif_addr, 0x69);
 
@@ -3358,10 +3370,14 @@ static void nvt_set_cur_value(int mode, int *value)
 	}
 
 	if (nvt_mode == THP_HAL_REPORT_RATE && ts && nvt_value >= 0) {
+		int ret;
+
 		mutex_lock(&ts->lock);
-		nvt_xm_htc_set_report_rate((int16_t)nvt_value);
+		ret = nvt_xm_htc_set_report_rate((int16_t)nvt_value);
 		mutex_unlock(&ts->lock);
-		nvt_update_irq_affinity(nvt_value > 120);
+		/* Keep the IRQ affinity unchanged if the chip rejected the rate. */
+		if (!ret)
+			nvt_update_irq_affinity(nvt_value > 120);
 		return;
 	}
 #endif
